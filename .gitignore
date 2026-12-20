@@ -1,0 +1,16 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Personal data: never commit
+config/*.yaml
+!config/profile.example.yaml
+!config/companies.yaml
+*.pdf
+*.doc
+*.docx
+resumes/
+data/
+.browser-profile/
+.browser-profiles/

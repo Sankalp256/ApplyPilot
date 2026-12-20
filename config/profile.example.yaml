@@ -1,0 +1,188 @@
+# ApplyPilot profile template. Create your own profile with:
+#   python -m applypilot init "Your Name"      (writes config/profile.yaml)
+# or copy this file to config/profile.yaml and replace every CHANGE_ME.
+# Your details and what counts as a "strong fit".
+# Anything set to CHANGE_ME must be replaced before `apply` will run.
+# Patterns are case-insensitive regular expressions matched as whole words (escape special characters, e.g. 'c\+\+').
+
+personal:
+  first_name: CHANGE_ME
+  last_name: CHANGE_ME
+  email: CHANGE_ME
+  phone: CHANGE_ME            # with country code, e.g. "+91-98xxxxxxxx"
+  location: CHANGE_ME         # e.g. Bengaluru, India
+  linkedin: CHANGE_ME         # full URL, e.g. https://www.linkedin.com/in/your-handle
+  github: ""
+  website: ""
+  current_company: ""
+  current_title: ""
+
+# Default resume (relative paths are resolved from the project folder).
+resume_path: CHANGE_ME        # e.g. resumes/My_Resume.pdf
+# Use a different resume when the job title matches. First match wins; otherwise resume_path is used.
+# Delete this block (or set `resume_rules: []`) if you only have one resume.
+resume_rules:
+  - title_match: forward deployed|\bai\b|\bml\b|machine learning|llm|genai|generative|agent|applied scientist
+    path: CHANGE_ME           # e.g. resumes/My_AI_Resume.pdf
+cover_letter_path: ""         # optional PDF
+
+experience_years: null        # e.g. 10. Jobs asking for more than (this + fit.max_years_gap) years are filtered out.
+
+roles:
+  title_include:
+    - software engineer
+    - software developer
+    - software development engineer
+    - sde
+    - swe
+    - member of technical staff
+    - backend engineer
+    - platform engineer
+    - systems engineer
+    - (ai|ml|machine learning|applied ai|llm) engineer
+    - forward deployed engineer
+    - full[- ]?stack (engineer|developer)
+    - (java|\.net|c#|c\+\+) (engineer|developer)
+    - (cloud|infrastructure|distributed systems) engineer
+  title_exclude:
+    - intern(ship)?
+    - sales
+    - support
+    - recruit\w*
+    - manager
+    - director
+    - vp
+    - head of
+    - qa
+    - sdet
+    - test
+    - analyst
+    - designer
+    - data scientist
+    - front[- ]?end
+    - ios
+    - android
+    - network(ing)?
+    - netsuite
+    - firmware
+    - embedded
+    - hardware
+    - silicon
+    - asic
+    - verification
+    - mainframe
+    - sap
+  seniority_required: true
+  seniority_include:
+    - senior
+    - sr\.?
+    - staff
+    - principal
+    - lead
+    - architect
+    - distinguished
+    - member of technical staff
+    - mts
+    - sde[- ]?(iii|3|iv|4)
+    - software development engineer[- ]?(iii|3|iv|4)
+  title_bonus:                # +15 when the job title itself is in your domain
+    - windows
+    - forward deployed
+    - agent(s|ic)?
+    - ai
+    - genai
+    - llm
+    - \.net
+    - c#
+    - java
+    - platform
+    - distributed
+    - backend
+    - infrastructure
+locations:
+  include:
+    - india
+    - bengaluru
+    - bangalore
+    - hyderabad
+    - noida
+    - gurgaon
+    - gurugram
+    - delhi
+    - ncr
+    - pune
+    - remote[^|]*india
+  allow_global_remote: false  # true = also accept jobs listed only as "Remote"
+
+skills:
+  # Matched against the job description (seeded from your resumes; edit freely).
+  # Score = 20 (title/level/location pass) + 10 per language (max 20) + 15 per core domain skill (max 45)
+  #         + 5 per nice skill (max 15) + 15 if the title matches roles.title_bonus. Capped at 100.
+  languages:
+    - c#
+    - java
+    - c\+\+
+    - python
+  core:                       # domain skills; at least fit.min_core_skills must appear
+    - \.net
+    - spring( boot)?
+    - microservices
+    - distributed systems
+    - azure
+    - windows
+    - (llm|llms|large language models?|generative ai|genai)
+    - (ai agents?|agentic|agent orchestration)
+    - rag|retrieval[- ]augmented
+  nice:
+    - aws
+    - kafka
+    - rabbitmq
+    - docker
+    - kubernetes
+    - rest(ful)? apis?
+    - mongodb
+    - postgres(ql)?
+    - sql server
+    - ci/cd
+    - multithreading|concurrency
+    - semantic kernel|mcp|azure openai
+    - observability|telemetry
+  avoid:                      # any match in the description = rejected
+    - security clearance
+    - us citizenship
+
+fit:
+  min_score: 75               # 0-100
+  min_core_skills: 2          # need at least this many core domain skills in the description
+  max_years_gap: 2            # reject if the job asks for more than experience_years + this
+  min_years_asked: 5          # reject if the job's stated requirement is below this (too junior)
+
+# Answers to common application questions. First matching 'match' (regex on the question label) wins.
+# For dropdowns/radios the answer is matched against option text (exact, then "contains").
+answers:
+  - match: authori[sz]ed to work|legally (eligible|permitted|able) to work|right to work
+    answer: "Yes"
+  - match: (require|need).{0,40}sponsor|visa sponsorship
+    answer: "No"
+  - match: notice period
+    answer: CHANGE_ME         # e.g. 60 days
+  - match: (total|years of).{0,30}experience|how many years
+    answer: CHANGE_ME         # e.g. "10"
+  - match: current (ctc|compensation|salary)
+    answer: CHANGE_ME
+  - match: expected (ctc|compensation|salary)|salary expectation
+    answer: CHANGE_ME
+  - match: (willing|open) to relocate|relocation
+    answer: "Yes"
+  - match: how did you (hear|find|learn|get to know|come across)|source of (this )?application
+    answer: Company website
+  - match: gender|race|ethnicity|hispanic|veteran|disability|sexual orientation|pronoun
+    answer: decline
+  # Company-specific screening questions are left for you to answer in the browser (the agent pauses and lists them).
+  # If the same answer is always true for you, uncomment to auto-fill:
+  # - match: (previously|in the past).{0,40}(employed|worked)|have you (ever )?worked (for|at)
+  #   answer: "No"
+  # - match: family member|relatives?|personal relationship
+  #   answer: "No"
+  # - match: outside business activit
+  #   answer: "No"
