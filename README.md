@@ -15,7 +15,7 @@ ApplyPilot runs when you trigger it. It scans the career sites of companies you 
 1. Install **Python 3.11+** (tick "Add to PATH"). Microsoft Edge should already be installed.
 2. Clone the repo and run the setup script:
    ```powershell
-   git clone https://github.com/<you>/ApplyPilot.git; cd ApplyPilot
+   git clone https://github.com/Sankalp256/ApplyPilot.git; cd ApplyPilot
    powershell -ExecutionPolicy Bypass -File .\setup.ps1
    ```
 3. Put your resume PDF(s) in the folder (for example `resumes\`), then create your profile. It asks for name, email, phone, LinkedIn, resume(s), experience, notice period and CTC:
