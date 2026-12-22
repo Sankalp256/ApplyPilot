@@ -240,7 +240,7 @@ def cmd_init(args):
     print(f"\nCreated {target}")
     print("Review the roles/skills sections; they start from the template and should match this person's strengths.")
     print(f"Jobs DB: {paths.db}\nBrowser sign-ins: {paths.browser_dir}")
-    print(f"Next:  python -m applypilot --profile {target.name if target.parent == CONFIG_DIR else target} login --site google linkedin")
+    print(f"Next:  python -m applypilot --profile {target.name if target.parent == CONFIG_DIR else target} login --site linkedin")
 
 
 def main():
@@ -279,8 +279,8 @@ def main():
     p = add("list", help="show tracked jobs")
     p.add_argument("--status", choices=["matched", "approved", "skipped", "applied", "manual", "failed", "duplicate", "rejected"])
     p.add_argument("-v", "--verbose", action="store_true")
-    p = add("login", help="sign in once in the agent's Edge profile (Google, LinkedIn, Workday, ...)")
-    p.add_argument("--site", nargs="*", default=["google"],
+    p = add("login", help="optional: sign in once in ApplyPilot's Edge profile (e.g. LinkedIn) in a normal, non-automated window")
+    p.add_argument("--site", nargs="*", default=["linkedin"],
                    help="google, linkedin, amazon, apple, microsoft, or any URL (e.g. a company's Workday sign-in page)")
     p = sub.add_parser("init", help="create a profile for a new person (asks for anything not passed as a flag)")
     p.add_argument("name", help='full name, e.g. "Asha Rao"')

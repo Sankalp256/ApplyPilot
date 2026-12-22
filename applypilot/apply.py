@@ -1,6 +1,9 @@
 """Fill application forms in a real Edge window using a persistent profile, then submit after your review."""
 import re
+import subprocess
+import sys
 import time
+import webbrowser
 from datetime import datetime
 from pathlib import Path
 
@@ -250,8 +253,21 @@ def open_browser(p):
     browser_dir.mkdir(parents=True, exist_ok=True)
     return p.chromium.launch_persistent_context(
         str(browser_dir), channel="msedge", headless=False, no_viewport=True,
+        chromium_sandbox=True,  # keep Edge's sandbox on (Playwright's default adds --no-sandbox)
         args=["--start-maximized"],
     )
+
+
+def _edge_exe() -> str | None:
+    import os
+    import shutil
+
+    for base in (os.environ.get("ProgramFiles(x86)"), os.environ.get("ProgramFiles"), os.environ.get("LOCALAPPDATA")):
+        if base:
+            exe = Path(base) / "Microsoft" / "Edge" / "Application" / "msedge.exe"
+            if exe.is_file():
+                return str(exe)
+    return shutil.which("msedge")
 
 
 LOGIN_SITES = {
@@ -264,19 +280,23 @@ LOGIN_SITES = {
 
 
 def login(sites: list[str] | None = None):
-    """Open the agent's own Edge profile on each sign-in page. You type the password; the agent never sees it."""
-    from playwright.sync_api import sync_playwright
-
-    urls = [LOGIN_SITES.get(s.lower(), s if s.startswith("http") else f"https://{s}") for s in (sites or ["google"])]
-    with sync_playwright() as p:
-        ctx = open_browser(p)
-        for i, url in enumerate(urls):
-            page = ctx.pages[0] if i == 0 and ctx.pages else ctx.new_page()
-            page.goto(url)
-        print(f"Sign in on the {len(urls)} tab(s) that opened in Edge: {', '.join(urls)}")
-        print(f"Sessions are saved in {config.ACTIVE.browser_dir} and reused by `apply`.")
-        input("Press Enter here when you're done... ")
-        ctx.close()
+    """Open a plain (non-automated) Edge window on ApplyPilot's profile. You type the password; the agent never sees it."""
+    urls = [LOGIN_SITES.get(s.lower(), s if s.startswith("http") else f"https://{s}") for s in (sites or ["linkedin"])]
+    edge = _edge_exe()
+    if not edge:
+        sys.exit("Microsoft Edge not found.")
+    browser_dir = config.ACTIVE.browser_dir
+    browser_dir.mkdir(parents=True, exist_ok=True)
+    # A plain Edge window (no automation attached) on ApplyPilot's profile, so sites treat it like any normal browser.
+    proc = subprocess.Popen([edge, f"--user-data-dir={browser_dir}", "--no-first-run", "--new-window", *urls])
+    print(f"Sign in on the tab(s) that opened in Edge: {', '.join(urls)}")
+    print(f"Sessions are saved in {browser_dir} and reused by `apply`.")
+    print("Note: Google, Amazon, Apple and Workday jobs open in your normal browser during `apply`, so you don't need to sign in to them here.")
+    input("When you're done, CLOSE that Edge window, then press Enter here... ")
+    try:
+        proc.wait(timeout=15)
+    except subprocess.TimeoutExpired:
+        print("Edge is still open; close it before running `apply` (one profile can't be used by two windows).")
 
 
 def apply_jobs(conn, profile: dict, jobs, auto_submit: bool = False):
@@ -288,21 +308,25 @@ def apply_jobs(conn, profile: dict, jobs, auto_submit: bool = False):
         for i, job in enumerate(jobs, 1):
             print(f"\n[{i}/{len(jobs)}] {job['company']} - {job['title']} ({job['location']})")
             print(f"  {job['url']}")
+
+            if job["ats"] not in AUTO_APPLY_ATS:
+                # These sites need your own account (and Google blocks sign-in in automated browsers),
+                # so open them in your everyday browser where you're already signed in.
+                webbrowser.open(job["apply_url"])
+                print(f"  {job['ats']} needs your account on that site: opened in your normal browser. Apply there.")
+                ans = _ask("  [d]one, I applied / [s]kip / [l]ater / [q]uit: ", "d,s,l,q")
+                if ans == "q":
+                    break
+                if ans != "l":
+                    set_status(conn, job["id"], {"d": "applied", "s": "skipped"}[ans], "applied manually" if ans == "d" else "")
+                continue
+
             try:
                 page.goto(job["apply_url"], wait_until="domcontentloaded", timeout=60000)
                 page.wait_for_timeout(2500)
             except Exception as e:
                 print(f"  Could not open the page: {e}")
                 set_status(conn, job["id"], "failed", f"open: {e}")
-                continue
-
-            if job["ats"] not in AUTO_APPLY_ATS:
-                print(f"  {job['ats']} needs an account on the company's site, so please apply in the browser window.")
-                ans = _ask("  [d]one, I applied / [s]kip / [l]ater / [q]uit: ", "d,s,l,q")
-                if ans == "q":
-                    break
-                if ans != "l":
-                    set_status(conn, job["id"], {"d": "applied", "s": "skipped"}[ans], "applied manually" if ans == "d" else "")
                 continue
 
             try:
