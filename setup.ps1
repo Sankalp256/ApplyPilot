@@ -12,5 +12,5 @@ Write-Host "`nSetup done. Always run ApplyPilot through the launcher (it uses .v
 if (-not (Test-Path config\profile.yaml)) {
     Write-Host "  .\applypilot.cmd init `"Your Name`"     # creates config\profile.yaml"
 }
-Write-Host "  .\applypilot.cmd login --site google linkedin"
+Write-Host "  .\applypilot.cmd login --site linkedin      # optional"
 Write-Host "  .\applypilot.cmd run"

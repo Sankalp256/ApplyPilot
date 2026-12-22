@@ -23,10 +23,11 @@ ApplyPilot runs when you trigger it. It scans the career sites of companies you 
    .\applypilot.cmd init "Your Name"
    ```
    This writes `config\profile.yaml`. Review its `roles`, `skills` and `locations` sections so they match your strengths. `apply` refuses to run while any `CHANGE_ME` is left.
-4. Optional: sign in once in ApplyPilot's own Edge profile:
+4. Optional: sign in to LinkedIn once in ApplyPilot's Edge profile. Some forms offer "Apply with LinkedIn". This opens a normal Edge window that ApplyPilot doesn't control; close it when you're done:
    ```powershell
-   .\applypilot.cmd login --site google linkedin
+   .\applypilot.cmd login --site linkedin
    ```
+   You don't need to sign in to Google here. Google, Amazon, Apple and Workday jobs open in your everyday browser during `apply`.
 
 Always run ApplyPilot through `.\applypilot.cmd` (or `.venv\Scripts\python -m applypilot`). Plain `python -m applypilot` uses the system Python, which doesn't have the dependencies.
 
@@ -56,17 +57,18 @@ Per-run overrides work on any command and don't change the profile file:
 .\applypilot.cmd apply --linkedin https://www.linkedin.com/in/me --email me@x.com --phone "+91-..."
 ```
 
-Sign in once. You type passwords yourself in Edge, and the agent only reuses the saved session:
+Sign in once in ApplyPilot's Edge profile. This opens a plain Edge window that ApplyPilot doesn't control. You type passwords yourself, and `apply` later reuses the saved session:
 ```powershell
-.\applypilot.cmd login --site google linkedin amazon apple
-.\applypilot.cmd login --site https://nvidia.wd5.myworkdayjobs.com/NVIDIAExternalCareerSite/login
+.\applypilot.cmd login --site linkedin
+.\applypilot.cmd login --site https://example.com/login      # any site whose application form needs a sign-in
 ```
+Google blocks sign-in inside browsers that automation tools control ("Couldn't sign you in: this browser or app may not be secure"). That's why ApplyPilot opens Google, Amazon, Apple and Workday jobs in your normal browser instead, where you're already signed in.
 
 Several people on one install. Each profile gets its own jobs database (`data\<name>\`) and its own browser sign-ins (`.browser-profiles\<name>\`):
 ```powershell
 .\applypilot.cmd init "Asha Rao"      # asks for email, phone, LinkedIn, resume(s), CTC, notice...
 .\applypilot.cmd init "Asha Rao" --email a@x.com --resume C:\cv.pdf --linkedin https://... --years 9 ...   # or all as flags
-.\applypilot.cmd --profile asha_rao.yaml login --site google linkedin
+.\applypilot.cmd --profile asha_rao.yaml login --site linkedin
 .\applypilot.cmd --profile asha_rao.yaml run
 $env:APPLYPILOT_PROFILE = "asha_rao.yaml"                  # or set it once per shell
 ```
@@ -85,8 +87,8 @@ This detects Greenhouse, Lever, Ashby, SmartRecruiters and Workday boards, plus 
 | Platform | Discovery | Apply |
 |---|---|---|
 | Greenhouse, Lever, Ashby | yes | form auto-filled; you review, then submit |
-| Workday (Adobe, Salesforce, Nvidia, ...) | yes | opens the page; you sign in and apply yourself |
-| Google, Amazon, Apple, SmartRecruiters | yes | opens the page; you apply yourself (uses your saved login) |
+| Workday (Adobe, Salesforce, Nvidia, ...) | yes | opens in your normal browser; you sign in and apply yourself |
+| Google, Amazon, Apple, SmartRecruiters | yes | opens in your normal browser (where you're already signed in); you apply yourself |
 
 ## Tuning "strong fit"
 
