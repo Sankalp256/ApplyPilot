@@ -8,8 +8,9 @@ python -m venv .venv
 if (-not (Test-Path "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe")) {
     Write-Warning "Microsoft Edge not found. Install Edge, or run: .\.venv\Scripts\python -m playwright install msedge"
 }
-Write-Host "`nSetup done. Next:"
+Write-Host "`nSetup done. Always run ApplyPilot through the launcher (it uses .venv):"
 if (-not (Test-Path config\profile.yaml)) {
-    Write-Host "  .\.venv\Scripts\python -m applypilot init `"Your Name`"     # creates config\profile.yaml"
+    Write-Host "  .\applypilot.cmd init `"Your Name`"     # creates config\profile.yaml"
 }
-Write-Host "  .\.venv\Scripts\python -m applypilot run"
+Write-Host "  .\applypilot.cmd login --site google linkedin"
+Write-Host "  .\applypilot.cmd run"

@@ -20,24 +20,26 @@ ApplyPilot runs when you trigger it. It scans the career sites of companies you 
    ```
 3. Put your resume PDF(s) in the folder (for example `resumes\`), then create your profile. It asks for name, email, phone, LinkedIn, resume(s), experience, notice period and CTC:
    ```powershell
-   .\.venv\Scripts\python -m applypilot init "Your Name"
+   .\applypilot.cmd init "Your Name"
    ```
    This writes `config\profile.yaml`. Review its `roles`, `skills` and `locations` sections so they match your strengths. `apply` refuses to run while any `CHANGE_ME` is left.
 4. Optional: sign in once in ApplyPilot's own Edge profile:
    ```powershell
-   .\.venv\Scripts\python -m applypilot login --site google linkedin
+   .\applypilot.cmd login --site google linkedin
    ```
+
+Always run ApplyPilot through `.\applypilot.cmd` (or `.venv\Scripts\python -m applypilot`). Plain `python -m applypilot` uses the system Python, which doesn't have the dependencies.
 
 Your profile, resumes, job database and browser sessions are in `.gitignore` and never get committed.
 
 ## Daily use
 
 ```powershell
-.\.venv\Scripts\python -m applypilot discover     # scan all companies (several minutes)
-.\.venv\Scripts\python -m applypilot review       # approve / skip each strong fit
-.\.venv\Scripts\python -m applypilot apply        # opens Edge, fills forms, pauses for your OK before submitting
-.\.venv\Scripts\python -m applypilot run          # all three in a row
-.\.venv\Scripts\python -m applypilot list -v      # see what's matched / applied
+.\applypilot.cmd discover     # scan all companies (several minutes)
+.\applypilot.cmd review       # approve / skip each strong fit
+.\applypilot.cmd apply        # opens Edge, fills forms, pauses for your OK before submitting
+.\applypilot.cmd run          # all three in a row
+.\applypilot.cmd list -v      # see what's matched / applied
 ```
 
 Useful options:
@@ -49,23 +51,23 @@ Useful options:
 
 Per-run overrides work on any command and don't change the profile file:
 ```powershell
-.\.venv\Scripts\python -m applypilot apply --resume C:\path\Resume.pdf                # one resume for every job
-.\.venv\Scripts\python -m applypilot apply --alt-resume C:\path\FDE.pdf              # resume for AI/ML/agent/FDE titles
-.\.venv\Scripts\python -m applypilot apply --linkedin https://www.linkedin.com/in/me --email me@x.com --phone "+91-..."
+.\applypilot.cmd apply --resume C:\path\Resume.pdf                # one resume for every job
+.\applypilot.cmd apply --alt-resume C:\path\FDE.pdf              # resume for AI/ML/agent/FDE titles
+.\applypilot.cmd apply --linkedin https://www.linkedin.com/in/me --email me@x.com --phone "+91-..."
 ```
 
 Sign in once. You type passwords yourself in Edge, and the agent only reuses the saved session:
 ```powershell
-.\.venv\Scripts\python -m applypilot login --site google linkedin amazon apple
-.\.venv\Scripts\python -m applypilot login --site https://nvidia.wd5.myworkdayjobs.com/NVIDIAExternalCareerSite/login
+.\applypilot.cmd login --site google linkedin amazon apple
+.\applypilot.cmd login --site https://nvidia.wd5.myworkdayjobs.com/NVIDIAExternalCareerSite/login
 ```
 
 Several people on one install. Each profile gets its own jobs database (`data\<name>\`) and its own browser sign-ins (`.browser-profiles\<name>\`):
 ```powershell
-.\.venv\Scripts\python -m applypilot init "Asha Rao"      # asks for email, phone, LinkedIn, resume(s), CTC, notice...
-.\.venv\Scripts\python -m applypilot init "Asha Rao" --email a@x.com --resume C:\cv.pdf --linkedin https://... --years 9 ...   # or all as flags
-.\.venv\Scripts\python -m applypilot --profile asha_rao.yaml login --site google linkedin
-.\.venv\Scripts\python -m applypilot --profile asha_rao.yaml run
+.\applypilot.cmd init "Asha Rao"      # asks for email, phone, LinkedIn, resume(s), CTC, notice...
+.\applypilot.cmd init "Asha Rao" --email a@x.com --resume C:\cv.pdf --linkedin https://... --years 9 ...   # or all as flags
+.\applypilot.cmd --profile asha_rao.yaml login --site google linkedin
+.\applypilot.cmd --profile asha_rao.yaml run
 $env:APPLYPILOT_PROFILE = "asha_rao.yaml"                  # or set it once per shell
 ```
 All profiles share `config\companies.yaml` unless a profile sets `companies_file: config/asha_companies.yaml`.
@@ -73,7 +75,7 @@ All profiles share `config\companies.yaml` unless a profile sets `companies_file
 ## Adding companies
 
 ```powershell
-.\.venv\Scripts\python -m applypilot add "Grafana Labs" "https://careers.somecompany.com"
+.\applypilot.cmd add "Grafana Labs" "https://careers.somecompany.com"
 ```
 
 This detects Greenhouse, Lever, Ashby, SmartRecruiters and Workday boards, plus built-in support for Google, Amazon and Apple. The list is in `config\companies.yaml`. Set `enabled: false` to pause a company.
