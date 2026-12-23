@@ -32,6 +32,9 @@ COLLECT_FIELDS_JS = """
   document.querySelectorAll('input, textarea, select').forEach((el, i) => {
     const type = (el.getAttribute('type') || el.tagName).toLowerCase();
     if (['hidden', 'submit', 'button', 'image', 'reset', 'search'].includes(type)) return;
+    // Never read or touch credentials: password boxes and one-time codes are left entirely to you.
+    const ac = (el.getAttribute('autocomplete') || '').toLowerCase();
+    if (type === 'password' || /password|one-time-code/.test(ac)) return;
     if (type !== 'file' && !el.offsetParent) return;
     // react-select renders hidden "required" proxy inputs with no id/name; the combobox itself is what we fill.
     if (!el.id && !el.name && (el.tabIndex < 0 || el.getAttribute('aria-hidden') === 'true' || !el.getAttribute('type'))) return;
@@ -97,6 +100,8 @@ def _answer_rules(profile: dict) -> list[tuple[re.Pattern, str]]:
 
 
 def _lookup(rules, label: str) -> str | None:
+    if re.search(r"pass\s*(word|code|phrase)|\bpin\b|\botp\b|one[- ]time|verification code", label or "", re.I):
+        return None  # credentials are never auto-filled
     for rx, value in rules:
         if rx.search(label or ""):
             return value
