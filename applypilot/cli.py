@@ -3,6 +3,8 @@ import json
 import os
 import re
 import sys
+import threading
+import time
 import webbrowser
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
@@ -15,19 +17,42 @@ from .detect import detect
 from .fit import score, title_location_gate
 from .sources import WORKDAY_LOCK, fetch_jobs
 
+SLOW_ATS = {"workday", "apple", "smartrecruiters"}
 
-def _scan_company(company: dict, profile: dict):
+
+class ScanControl:
+    """Shared between worker threads: lets discover stop early (match limit or time budget)."""
+
+    def __init__(self, known: set, max_minutes: float | None):
+        self.known = known
+        self.stop = threading.Event()
+        self.deadline = time.monotonic() + max_minutes * 60 if max_minutes else None
+
+    def should_stop(self) -> bool:
+        if self.deadline and time.monotonic() > self.deadline:
+            self.stop.set()
+        return self.stop.is_set()
+
+
+def _scan_company(company: dict, profile: dict, ctl: ScanControl):
     if company["ats"] == "workday":
         with WORKDAY_LOCK:
-            return _scan_company_unlocked(company, profile)
-    return _scan_company_unlocked(company, profile)
+            return _scan_company_unlocked(company, profile, ctl)
+    return _scan_company_unlocked(company, profile, ctl)
 
 
-def _scan_company_unlocked(company: dict, profile: dict):
+def _scan_company_unlocked(company: dict, profile: dict, ctl: ScanControl):
     """Fetch one company's jobs and score them. Runs in a worker thread (no DB access here)."""
-    results, total, gated = [], 0, 0
+    results, total, gated, seen = [], 0, 0, 0
+    partial = False
     for job in fetch_jobs(company):
+        if ctl.should_stop():
+            partial = True
+            break
         total += 1
+        if job["id"] in ctl.known:
+            seen += 1  # already scored in an earlier run; skip the slow description fetch
+            continue
         desc = job["description"]
         hidden_locations = re.fullmatch(r"\s*\d+\s+locations?\s*", job["location"] or "", re.I)
         if hidden_locations:
@@ -53,7 +78,7 @@ def _scan_company_unlocked(company: dict, profile: dict):
                 continue
         pts, reasons, match = score(job, desc or "", profile)
         results.append((job, pts, reasons, match))
-    return company, total, gated, results
+    return company, total, gated, seen, results, partial
 
 
 def cmd_discover(args, profile):
@@ -61,27 +86,54 @@ def cmd_discover(args, profile):
     if args.company:
         wanted = {n.lower() for n in args.company}
         companies = [c for c in companies if c["name"].lower() in wanted or c["slug"].lower() in wanted]
+    if getattr(args, "skip_slow", False):
+        companies = [c for c in companies if c["ats"] not in SLOW_ATS]
+    if getattr(args, "max_companies", None):
+        companies = companies[: args.max_companies]
     if not companies:
         print("No companies to scan. Add some with:  python -m applypilot add \"Company name\"")
         return
     conn = db.connect()
+    known = set() if getattr(args, "rescan", False) else {r[0] for r in conn.execute("SELECT id FROM jobs")}
+    limit = getattr(args, "discover_limit", None)
+    ctl = ScanControl(known, getattr(args, "max_minutes", None))
     new_matches = 0
-    print(f"Scanning {len(companies)} companies...\n")
+    limits = [f"stop after {limit} new matches" if limit else "", f"{args.max_minutes:g} min budget" if getattr(args, "max_minutes", None) else ""]
+    print(f"Scanning {len(companies)} companies{' (' + ', '.join(l for l in limits if l) + ')' if any(limits) else ''}...\n")
     with ThreadPoolExecutor(max_workers=8) as pool:
-        futures = [pool.submit(_scan_company, c, profile) for c in companies]
+        futures = [pool.submit(_scan_company, c, profile, ctl) for c in companies]
         for fut in as_completed(futures):
+            if fut.cancelled():
+                continue
             try:
-                company, total, gated, results = fut.result()
+                company, total, gated, seen, results, partial = fut.result()
             except Exception as e:
                 print(f"  ! {e}")
                 continue
             matched = 0
             for job, pts, reasons, match in results:
+                if limit and new_matches >= limit:
+                    break  # not saved, so the next discover run picks these up again
                 if db.upsert(conn, job, pts, reasons, "matched" if match else "rejected"):
                     new_matches += 1
                 matched += match
             conn.commit()
-            print(f"  {company['name']:<28} {total:>4} open | {gated:>3} right title+location | {matched:>2} strong fit")
+            if partial and not total:
+                continue  # stopped before it started; counted in the "not scanned" note below
+            note = " (stopped early)" if partial else ""
+            print(f"  {company['name']:<28} {total:>4} open | {seen:>4} seen before | {gated:>3} new right title+location | {matched:>2} strong fit{note}")
+            if limit and new_matches >= limit and not ctl.stop.is_set():
+                print(f"\n  Reached --limit {limit}; stopping the remaining scans...")
+                ctl.stop.set()
+            if ctl.should_stop():
+                for f in futures:
+                    f.cancel()
+    skipped = sum(f.cancelled() for f in futures) + sum(
+        1 for f in futures if not f.cancelled() and f.exception() is None and f.result()[5] and not f.result()[1])
+    if ctl.deadline and time.monotonic() > ctl.deadline:
+        print(f"\n  Time budget of {args.max_minutes:g} min reached.")
+    if skipped:
+        print(f"  {skipped} companies not scanned this time; run discover again to continue.")
     pending = len(db.by_status(conn, "matched"))
     print(f"\n{new_matches} new strong-fit jobs. {pending} waiting for review. Next:  python -m applypilot review")
 
@@ -243,6 +295,18 @@ def cmd_init(args):
     print(f"Next:  python -m applypilot --profile {target.name if target.parent == CONFIG_DIR else target} login --site linkedin")
 
 
+def _discover_args(p, limit_flag="--limit"):
+    p.add_argument("--company", nargs="*", help="only scan these companies")
+    p.add_argument(limit_flag, dest="discover_limit", type=int, metavar="N",
+                   help="stop once N new strong-fit jobs are found")
+    p.add_argument("--max-minutes", type=float, metavar="M", help="stop scanning after about M minutes")
+    p.add_argument("--max-companies", type=int, metavar="N", help="scan only the first N companies in companies.yaml")
+    p.add_argument("--skip-slow", action="store_true",
+                   help=f"skip the slowest sources ({', '.join(sorted(SLOW_ATS))}); they need one request per job")
+    p.add_argument("--rescan", action="store_true",
+                   help="re-score jobs seen in earlier runs too (use after changing roles/skills in your profile)")
+
+
 def main():
     for stream in (sys.stdout, sys.stderr):
         try:
@@ -264,15 +328,15 @@ def main():
     add = lambda name, **kw: sub.add_parser(name, parents=[common], **kw)
 
     p = add("discover", help="scan company job boards for strong-fit jobs")
-    p.add_argument("--company", nargs="*", help="only scan these companies")
+    _discover_args(p)
     add("review", help="approve or skip strong-fit jobs")
     p = add("apply", help="fill and submit approved applications in Edge")
     p.add_argument("--auto-submit", action="store_true", help="submit without pausing when every required field is filled and there's no CAPTCHA")
     p.add_argument("--limit", type=int, help="max applications this run")
     p = add("run", help="discover + review + apply")
-    p.add_argument("--company", nargs="*")
+    _discover_args(p, limit_flag="--discover-limit")
     p.add_argument("--auto-submit", action="store_true")
-    p.add_argument("--limit", type=int)
+    p.add_argument("--limit", type=int, help="max applications this run")
     p = add("add", help="add companies by name or careers-page URL")
     p.add_argument("targets", nargs="+")
     p.add_argument("--name", help="display name (when adding a single company)")

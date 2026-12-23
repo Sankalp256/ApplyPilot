@@ -45,6 +45,12 @@ Your profile, resumes, job database and browser sessions are in `.gitignore` and
 
 Useful options:
 - `discover --company Google Okta`: scan only these companies.
+- `discover --limit 10`: stop as soon as 10 new strong-fit jobs are found. Run it again later to continue.
+- `discover --max-minutes 5`: stop after about 5 minutes. Unscanned companies are picked up next time.
+- `discover --skip-slow`: skip Workday, Apple and SmartRecruiters, which need one request per job.
+- `discover --max-companies 10`: scan only the first 10 companies in `companies.yaml`.
+- Jobs seen in earlier runs are skipped automatically, so repeat runs are much faster. Add `--rescan` after changing `roles` or `skills` in your profile.
+- `run --discover-limit 10 --limit 5`: find up to 10 new jobs, then apply to at most 5.
 - `apply --limit 5`: apply to at most 5 jobs this run.
 - `apply --auto-submit`: submit without pausing when every required field is filled and there's no CAPTCHA. Use it only after you trust the results.
 
