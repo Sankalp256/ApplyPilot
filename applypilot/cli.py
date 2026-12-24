@@ -1,5 +1,4 @@
 import argparse
-import json
 import os
 import re
 import sys
@@ -12,7 +11,8 @@ from pathlib import Path
 import yaml
 
 from . import config, db
-from .config import CONFIG_DIR, DEFAULT_PROFILE, TEMPLATE_PROFILE, apply_overrides, load_companies, load_profile, profile_problems, save_companies
+from .config import (CONFIG_DIR, DEFAULT_PROFILE, PLACEHOLDER, apply_overrides, load_companies, load_profile, profile_problems,
+                     save_companies, search_country)
 from .detect import detect
 from .fit import score, title_location_gate
 from .sources import WORKDAY_LOCK, fetch_jobs
@@ -82,6 +82,11 @@ def _scan_company_unlocked(company: dict, profile: dict, ctl: ScanControl):
 
 
 def cmd_discover(args, profile):
+    unset = [k for k, v in (("search_country", search_country(profile)),
+                            ("locations.include", " ".join((profile.get("locations") or {}).get("include") or [])))
+             if not v or PLACEHOLDER in v]
+    if unset:
+        sys.exit(f"Your profile still needs {', '.join(unset)}. Run:  python -m applypilot init \"Your Name\"")
     companies = [c for c in load_companies() if c.get("enabled", True)]
     if args.company:
         wanted = {n.lower() for n in args.company}
@@ -90,6 +95,9 @@ def cmd_discover(args, profile):
         companies = [c for c in companies if c["ats"] not in SLOW_ATS]
     if getattr(args, "max_companies", None):
         companies = companies[: args.max_companies]
+    country = search_country(profile)
+    terms = profile.get("search_terms")
+    companies = [{**c, "search_country": country, "search": c.get("search") or terms} for c in companies]
     if not companies:
         print("No companies to scan. Add some with:  python -m applypilot add \"Company name\"")
         return
@@ -224,75 +232,118 @@ def cmd_list(args, profile):
     print(f"\n{len(rows)} jobs")
 
 
-def _yaml_str(value) -> str:
-    return json.dumps(str(value), ensure_ascii=False)  # a JSON string is a valid double-quoted YAML scalar
-
-
 def cmd_init(args):
-    """Create a new profile from config/profile.yaml, asking for anything not given as a flag."""
+    """Create a profile by asking a few questions (any of them can be passed as flags instead)."""
+    from . import presets
+
     default_name = CONFIG_DIR / f"{re.sub(r'[^\w-]+', '_', args.name.lower())}.yaml"
     # The first profile becomes config/profile.yaml so plain `python -m applypilot run` uses it.
     target = Path(args.output or (DEFAULT_PROFILE if not DEFAULT_PROFILE.exists() else default_name))
     if target.exists() and not args.force:
         sys.exit(f"{target} already exists. Use --force to overwrite.")
+    interactive = sys.stdin.isatty()
 
-    def ask(flag_value, prompt, required=True, is_file=False):
+    def ask(flag_value, prompt, default=None, required=True, is_file=False, check=None):
         value = flag_value
         while True:
             if value is None:
-                if not required and not sys.stdin.isatty():
-                    return ""  # scripted run: skip optional prompts
-                value = input(f"{prompt}: ").strip().strip('"')
+                if not interactive:
+                    if default is not None or not required:
+                        value = default or ""
+                    else:
+                        sys.exit(f"Missing --{prompt.split(' (')[0].lower().replace(' ', '-')} (no terminal to ask).")
+                else:
+                    hint = f" [{default}]" if default not in (None, "") else ""
+                    value = input(f"{prompt}{hint}: ").strip().strip('"') or (default or "")
             if not value and not required:
                 return ""
-            if value and (not is_file or Path(value).is_file()):
+            problem = None
+            if not value:
+                problem = "Required."
+            elif is_file and not Path(value).is_file():
+                problem = "File not found."
+            elif check:
+                problem = check(value)
+            if not problem:
                 return str(Path(value).resolve()) if is_file else value
-            print("  File not found." if value and is_file else "  Required.")
+            print(f"  {problem}")
+            if not interactive:
+                sys.exit(1)
             value = None
 
+    def years_ok(v):
+        try:
+            return None if 0 <= float(v) <= 50 else "Enter a number of years, e.g. 4 or 0.5."
+        except ValueError:
+            return "Enter a number of years, e.g. 4 or 0.5."
+
+    def names_ok(valid):
+        def check(v):
+            bad = [x for x in re.split(r"[,+/ ]+", v.lower()) if x and x not in valid]
+            return f"Unknown: {', '.join(bad)}. Choose from: {', '.join(valid)}" if bad else None
+        return check
+
+    print("Let's set up your ApplyPilot profile. Press Enter to accept the [suggested] value.\n")
     first, _, last = args.name.partition(" ")
-    v = {
+    a = {
         "first_name": ask(args.first_name or first or None, "First name"),
         "last_name": ask(args.last_name or last or None, "Last name"),
         "email": ask(args.email, "Email"),
         "phone": ask(args.phone, "Phone (with country code)"),
-        "location": ask(args.location, "Current city, country (e.g. Noida, India)"),
-        "linkedin": ask(args.linkedin, "LinkedIn profile URL"),
-        "current_company": ask(args.current_company, "Current company", required=False),
-        "current_title": ask(args.current_title, "Current job title", required=False),
+        "location": ask(args.location, "Where you live (City, Country)", check=lambda v: None if "," in v else "Use City, Country, e.g. Pune, India"),
+        "linkedin": ask(args.linkedin, "LinkedIn profile URL (optional)", required=False),
+        "github": ask(args.github, "GitHub URL (optional)", required=False),
+        "current_company": ask(args.current_company, "Current company (optional)", required=False),
+        "current_title": ask(args.current_title, "Current job title (optional)", required=False),
     }
-    resume = ask(args.resume, "Path to main resume (PDF)", is_file=True)
-    alt = ask(args.alt_resume, "Path to AI/FDE resume (optional, Enter to skip)", required=False, is_file=True)
-    years = ask(args.years, "Total years of experience")
-    notice = ask(args.notice, "Notice period (e.g. 60 days)")
-    cur_ctc = ask(args.current_ctc, "Current CTC (e.g. 45 LPA)")
-    exp_ctc = ask(args.expected_ctc, "Expected CTC (e.g. 60 LPA)")
+    a["resume"] = ask(args.resume, "Path to your resume (PDF or DOCX)", is_file=True)
+    a["alt_resume"] = ask(args.alt_resume, "Second resume for AI/ML-type roles (optional)", required=False, is_file=True)
+    a["years"] = float(ask(args.years, "Total years of work experience", check=years_ok))
 
-    text = TEMPLATE_PROFILE.read_text(encoding="utf-8")
-    sub_line = lambda key, val, t: re.sub(rf"(?m)^(\s*{key}:[ \t]*)[^\n#]*", lambda m: m.group(1) + val + " ", t, count=1)
-    for key, val in v.items():
-        text = sub_line(key, _yaml_str(val), text)
-    text = sub_line("resume_path", _yaml_str(resume), text)
-    text = sub_line("experience_years", str(int(float(years))) if years.replace(".", "").isdigit() else "null", text)
-    if alt:
-        text = re.sub(r"(?m)^(\s*path:[ \t]*)[^\n#]*", lambda m: m.group(1) + _yaml_str(alt) + " ", text, count=1)
-    else:
-        text = re.sub(r"(?m)^resume_rules:[^\n]*\n(?:[ \t]+[^\n]*\n)+", "resume_rules: []\n", text)
-    for match_start, val in (("notice period", notice), (r"\(total\|years of\)", years),
-                             (r"current \(ctc", cur_ctc), (r"expected \(ctc", exp_ctc)):
-        text = re.sub(rf"(- match: {match_start}[^\n]*\n\s*answer:[ \t]*)[^\n#]*",
-                      lambda m: m.group(1) + _yaml_str(val) + " ", text, count=1)
+    print(f"\nCareer level decides which job titles you see. Options: {', '.join(presets.LEVELS)} (combine with commas).")
+    a["level"] = ask(args.level, "Your level", default=presets.level_for_years(a["years"]), check=names_ok(presets.LEVELS))
+    print(f"Focus decides which kind of roles you see. Options: {', '.join(presets.FOCUSES)} (combine with commas).")
+    a["focus"] = ask(args.focus, "Your focus", default="backend", check=names_ok(presets.FOCUSES))
 
-    generated = yaml.safe_load(text)  # fail loudly if the template substitution produced invalid YAML
-    lost = set(yaml.safe_load(TEMPLATE_PROFILE.read_text(encoding="utf-8"))) - set(generated)
-    if lost:
-        sys.exit(f"Internal error: generated profile is missing sections {sorted(lost)}; nothing was written.")
+    resume_text = "\n".join(presets.resume_text(p) for p in (a["resume"], a["alt_resume"]) if p)
+    found = presets.skills_from_text(resume_text)[:15]
+    if found:
+        print(f"\nSkills found in your resume (most-mentioned first): {', '.join(found)}")
+    skills = ask(args.skills, "Your key skills, comma-separated (edit or press Enter)", default=", ".join(found) or None)
+    a["skills"] = [s.strip() for s in skills.split(",") if s.strip()]
+    a["resume_text"] = resume_text
+
+    home_country = a["location"].split(",")[-1].strip()
+    a["country"] = ask(args.country, "Country to search jobs in", default=home_country)
+    places = ask(args.places, "Where you'd work: cities and/or countries, comma-separated (a country = anywhere in it)",
+                 default=a["country"])
+    a["places"] = [p.strip() for p in places.split(",") if p.strip()]
+    a["remote"] = ask(args.remote, f"Also accept remote jobs in {a['country']}? (yes/no)", default="yes",
+                      check=lambda v: None if v.lower() in ("yes", "no", "y", "n") else "Answer yes or no.").lower().startswith("y")
+    a["sponsorship"] = ask(args.sponsorship, f"Do you need visa sponsorship to work in {a['country']}? (yes/no)", default="no",
+                           check=lambda v: None if v.lower() in ("yes", "no", "y", "n") else "Answer yes or no.").lower().startswith("y")
+    print("\nOptional answers for common form questions (Enter to skip; you'll fill them in on the form instead):")
+    a["notice"] = ask(args.notice, "Notice period (e.g. 30 days)", required=False)
+    a["current_comp"] = ask(args.current_ctc, "Current compensation (e.g. 25 LPA)", required=False)
+    a["expected_comp"] = ask(args.expected_ctc, "Expected compensation (e.g. 35 LPA)", required=False)
+
+    try:
+        text = presets.build_profile(a)
+        yaml.safe_load(text)  # never write a broken profile
+    except Exception as e:
+        sys.exit(f"Couldn't build the profile: {e}")
+    target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(text, encoding="utf-8")
+    profile = yaml.safe_load(text)
     paths = config.Paths(target)
+    flag = "" if target.resolve() == DEFAULT_PROFILE.resolve() else f" --profile {target.name if target.parent == CONFIG_DIR else target}"
     print(f"\nCreated {target}")
-    print("Review the roles/skills sections; they start from the template and should match this person's strengths.")
-    print(f"Jobs DB: {paths.db}\nBrowser sign-ins: {paths.browser_dir}")
-    print(f"Next:  python -m applypilot --profile {target.name if target.parent == CONFIG_DIR else target} login --site linkedin")
+    print(f"  Level: {a['level']} | Focus: {a['focus']} | Country: {a['country']} | Places: {', '.join(a['places'])}")
+    print(f"  Languages: {len(profile['skills']['languages'])}, core skills: {len(profile['skills']['core'])}, "
+          f"nice-to-have: {len(profile['skills']['nice'])}")
+    print(f"  Jobs DB: {paths.db}")
+    print("Everything is editable in that file (roles, skills, locations, fit score).")
+    print(f"\nNext:  python -m applypilot{flag} discover --limit 10")
 
 
 def _discover_args(p, limit_flag="--limit"):
@@ -350,9 +401,16 @@ def main():
     p.add_argument("name", help='full name, e.g. "Asha Rao"')
     p.add_argument("--output", help="profile file to write (default: config/<name>.yaml)")
     p.add_argument("--force", action="store_true", help="overwrite an existing profile")
-    for flag in ("first-name", "last-name", "email", "phone", "location", "linkedin", "current-company", "current-title",
-                 "resume", "alt-resume", "years", "notice", "current-ctc", "expected-ctc"):
+    for flag in ("first-name", "last-name", "email", "phone", "location", "linkedin", "github", "current-company",
+                 "current-title", "resume", "alt-resume", "years", "notice", "current-ctc", "expected-ctc"):
         p.add_argument(f"--{flag}")
+    p.add_argument("--level", help="fresher, junior, mid, senior, staff (comma-separate to combine); default from --years")
+    p.add_argument("--focus", help="backend, frontend, fullstack, mobile, data, devops, qa, embedded, any (comma-separate)")
+    p.add_argument("--skills", help="comma-separated skills (default: detected from your resume)")
+    p.add_argument("--country", help="country to search jobs in (default: from --location)")
+    p.add_argument("--places", help="comma-separated cities/countries you'd work in (default: the country)")
+    p.add_argument("--remote", help="also accept remote jobs in that country: yes/no (default yes)")
+    p.add_argument("--sponsorship", help="need visa sponsorship: yes/no (default no)")
 
     args = parser.parse_args()
     if args.cmd == "init":

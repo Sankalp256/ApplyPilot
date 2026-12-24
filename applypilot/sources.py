@@ -123,7 +123,7 @@ def fetch_workday(c):
     host, tenant, site = c["workday_host"], c["workday_tenant"], c["workday_site"]
     api = f"https://{host}/wday/cxs/{tenant}/{site}"
     seen = set()
-    for search in c.get("workday_search") or ["software engineer India"]:
+    for search in c.get("workday_search") or [f"{t} {c.get('search_country') or ''}".strip() for t in _search_terms(c)]:
         offset = 0
         while offset < 400:
             r = _request("POST", f"{api}/jobs", json={"appliedFacets": {}, "limit": 20, "offset": offset, "searchText": search},
@@ -163,7 +163,7 @@ def fetch_google(c):
     for q in _search_terms(c):
         for page in range(1, 16):
             r = _request("GET", "https://www.google.com/about/careers/applications/jobs/results/",
-                         params={"location": c.get("location", "India"), "q": q, "page": page}, headers={"Accept": "text/html"})
+                         params={"location": c.get("search_country") or "", "q": q, "page": page}, headers={"Accept": "text/html"})
             m = re.search(r"AF_initDataCallback\(\{key: 'ds:1'.*?data:(.*?), sideChannel", r.text, re.S)
             if not m:
                 break
@@ -191,7 +191,7 @@ def fetch_amazon(c):
         offset = 0
         while offset < 1000:
             d = _get("https://www.amazon.jobs/en/search.json",
-                     params={"base_query": q, "loc_query": c.get("location", "India"), "result_limit": 100, "offset": offset,
+                     params={"base_query": q, "loc_query": c.get("search_country") or "", "result_limit": 100, "offset": offset,
                              "sort": "recent"})
             jobs = d.get("jobs", [])
             for j in jobs:
@@ -215,10 +215,18 @@ def _apple_hydration(text):
     return json.loads(json.loads(f'"{m.group(1)}"')).get("loaderData", {}) if m else {}
 
 
+APPLE_LOCATIONS = {  # jobs.apple.com location filter codes (verified)
+    "india": "india-INDC", "united states": "united-states-USA", "usa": "united-states-USA", "us": "united-states-USA",
+    "united kingdom": "united-kingdom-GBR", "uk": "united-kingdom-GBR", "canada": "canada-CANC", "germany": "germany-DEU",
+    "singapore": "singapore-SGP", "ireland": "ireland-IRL", "australia": "australia-AUSC",
+}
+
+
 def fetch_apple(c):
     """jobs.apple.com: results are embedded in the page. Applying needs an Apple Account."""
     seen = set()
-    loc = c.get("apple_location", "india-INDC")
+    # Unknown country: search worldwide and let the location filter in your profile do the narrowing.
+    loc = c.get("apple_location") or APPLE_LOCATIONS.get((c.get("search_country") or "").strip().lower(), "")
     for q in _search_terms(c):
         for page in range(1, 20):
             r = _request("GET", "https://jobs.apple.com/en-in/search", params={"location": loc, "search": q, "page": page},

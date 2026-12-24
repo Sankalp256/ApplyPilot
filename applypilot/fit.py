@@ -22,6 +22,9 @@ def title_location_gate(job: dict, profile: dict) -> tuple[bool, list[str]]:
         return False, [f"title excluded ({bad})"]
     if not _any(roles.get("title_include"), title):
         return False, ["title is not a target role"]
+    too = _any(roles.get("seniority_exclude"), title)
+    if too:
+        return False, [f"title is at a different level ({too})"]
     level = _any(roles.get("seniority_include"), title)
     if roles.get("seniority_required", True) and not level:
         return False, ["title is not at the target level"]
