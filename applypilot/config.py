@@ -46,6 +46,14 @@ def load_profile() -> dict:
     return profile
 
 
+def search_country(profile: dict) -> str:
+    """Country used for career-site searches: explicit `search_country`, else the last part of personal.location."""
+    if profile.get("search_country"):
+        return str(profile["search_country"])
+    loc = str((profile.get("personal") or {}).get("location") or "")
+    return "" if PLACEHOLDER in loc else loc.split(",")[-1].strip()
+
+
 def apply_overrides(profile: dict, resume=None, alt_resume=None, linkedin=None, email=None, phone=None) -> dict:
     """Command-line values win over the profile file (for this run only)."""
     personal = profile.setdefault("personal", {})
